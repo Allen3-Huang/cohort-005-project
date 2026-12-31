@@ -99,7 +99,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const discordInviteUrl = process.env.DISCORD_INVITE_URL || null;
 
   return {
-    course: courseWithDetails,
+    course: {
+      ...courseWithDetails,
+      modules: decisions.lessonsVisible ? courseWithDetails.modules : [],
+    },
     discordInviteUrl,
   };
 }

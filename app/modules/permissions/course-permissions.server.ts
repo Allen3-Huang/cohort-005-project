@@ -4,6 +4,7 @@ import {
   decide,
   getCourseDecisions,
   requireCapability,
+  visibleLessonIds,
   type Capability,
   type CourseRef,
 } from "./lib/course-permissions";
@@ -29,9 +30,11 @@ export type {
  *   Instructor or Platform Admins.
  * - manage: the owning Instructor (whatever their role) or a Platform Admin.
  *
- * A lesson in a Draft course is not found for anyone but the owning
- * Instructor and Platform Admins, an enrolled Student included. References
- * that name no lesson, and Archived courses, are unaffected by status.
+ * A Draft course's lessons are shown only to the owning Instructor and
+ * Platform Admins, an enrolled Student not included: a reference naming a
+ * lesson or module is not found, `lessonsVisible` is false, and
+ * `visibleLessonIds` leaves them out. Archived courses behave like Published
+ * ones.
  */
 export function createCoursePermissions(database: Db) {
   return {
@@ -39,11 +42,19 @@ export function createCoursePermissions(database: Db) {
      * May this Person (or nobody) view, take or manage the course? Synchronous
      * and never throws. Gives `{ found: false }` when the course doesn't
      * exist, an id is malformed, a lesson or module named alongside it
-     * isn't in that course, or the lesson is in a Draft course hidden from
-     * this Person.
+     * isn't in that course, or it names a lesson or module of a Draft course
+     * hidden from this Person.
      */
     decide(person: Person | null, courseRef: CourseRef) {
       return decide(database, person, courseRef);
+    },
+
+    /**
+     * Which of these lessons the Person may be shown. For lists that span
+     * courses, like the Saved page.
+     */
+    visibleLessonIds(person: Person | null, lessonIds: number[]) {
+      return visibleLessonIds(database, person, lessonIds);
     },
 
     /**

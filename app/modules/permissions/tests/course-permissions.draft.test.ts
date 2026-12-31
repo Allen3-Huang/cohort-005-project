@@ -2,33 +2,24 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { setCurrentUserId } from "~/lib/session";
 import { createCoursePermissions } from "../course-permissions.server";
-import type { Person } from "../person.server";
+import { createFixtures, signedInRequest, type Fixtures } from "./fixtures";
 
 let db: TestDb;
 let permissions: ReturnType<typeof createCoursePermissions>;
 let base: ReturnType<typeof seedBaseData>;
+let fixtures: Fixtures;
+let moduleId: number;
 let lessonId: number;
 
-/** An enrolled Student, and a lesson in their course. */
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
   permissions = createCoursePermissions(db);
-  const mod = db
-    .insert(schema.modules)
-    .values({ courseId: base.course.id, title: "A module", position: 1 })
-    .returning()
-    .get();
-  lessonId = db
-    .insert(schema.lessons)
-    .values({ moduleId: mod.id, title: "A lesson", position: 1 })
-    .returning()
-    .get().id;
-  db.insert(schema.enrollments)
-    .values({ userId: base.user.id, courseId: base.course.id })
-    .run();
+  fixtures = createFixtures(db, base);
+  moduleId = fixtures.addModule().id;
+  lessonId = fixtures.addLesson(moduleId).id;
+  fixtures.enroll(base.user.id);
 });
 
 function setStatus(status: schema.CourseStatus) {
@@ -38,31 +29,20 @@ function setStatus(status: schema.CourseStatus) {
     .run();
 }
 
-function addPerson(role: schema.UserRole, as: Person["role"]): Person {
-  const user = db
-    .insert(schema.users)
-    .values({ name: as, email: `${as}@other.example.com`, role })
-    .returning()
-    .get();
-  return { id: user.id, role: as, country: null };
+/** Signed out, an enrolled Student, and an Instructor of some other course. */
+function outsiders() {
+  return [null, fixtures.student(), fixtures.addPerson("instructor")];
 }
 
-function student(): Person {
-  return { id: base.user.id, role: "student", country: null };
-}
-
-async function signedInRequest(userId: number) {
-  const url = "http://localhost:3000/";
-  const setCookie = await setCurrentUserId(new Request(url), userId);
-  return new Request(url, { headers: { Cookie: setCookie.split(";")[0] } });
+function editors() {
+  return [fixtures.owningInstructor(), fixtures.addPerson("platform-admin")];
 }
 
 describe("Draft courses", () => {
   it("hides the lesson from everyone but the owning Instructor and Platform Admins", () => {
     setStatus(schema.CourseStatus.Draft);
-    const otherInstructor = addPerson(schema.UserRole.Instructor, "instructor");
 
-    for (const person of [student(), otherInstructor, null]) {
+    for (const person of outsiders()) {
       for (const ref of [
         { lessonId },
         { slug: "test-course", lessonId },
@@ -75,19 +55,76 @@ describe("Draft courses", () => {
 
   it("shows the lesson to the owning Instructor and Platform Admins", () => {
     setStatus(schema.CourseStatus.Draft);
-    const owner: Person = {
-      id: base.instructor.id,
-      role: "instructor",
-      country: null,
-    };
-    const admin = addPerson(schema.UserRole.Admin, "platform-admin");
 
-    for (const person of [owner, admin]) {
+    for (const person of editors()) {
       expect(permissions.decide(person, { lessonId })).toMatchObject({
         found: true,
         view: { allowed: true },
         manage: { allowed: true },
       });
+    }
+  });
+
+  it("hides a module from everyone but the owning Instructor and Platform Admins", () => {
+    setStatus(schema.CourseStatus.Draft);
+    const ref = { slug: "test-course", moduleId };
+
+    for (const person of outsiders()) {
+      expect(permissions.decide(person, ref)).toEqual({ found: false });
+    }
+    for (const person of editors()) {
+      expect(permissions.decide(person, ref)).toMatchObject({ found: true });
+    }
+  });
+
+  it("says whether a Person may be shown the course's lessons", () => {
+    const course = { slug: "test-course" };
+    setStatus(schema.CourseStatus.Draft);
+
+    for (const person of outsiders()) {
+      expect(permissions.decide(person, course)).toMatchObject({
+        lessonsVisible: false,
+      });
+    }
+    for (const person of editors()) {
+      expect(permissions.decide(person, course)).toMatchObject({
+        lessonsVisible: true,
+      });
+    }
+
+    setStatus(schema.CourseStatus.Archived);
+    for (const person of outsiders()) {
+      expect(permissions.decide(person, course)).toMatchObject({
+        lessonsVisible: true,
+      });
+    }
+  });
+
+  it("picks out the lessons a Person may be shown from a list spanning courses", () => {
+    const published = db
+      .insert(schema.courses)
+      .values({
+        ...base.course,
+        id: undefined,
+        slug: "published-course",
+      })
+      .returning()
+      .get();
+    const publishedLessonId = fixtures.addLesson(
+      fixtures.addModule(published.id).id
+    ).id;
+    setStatus(schema.CourseStatus.Draft);
+    const listed = [lessonId, publishedLessonId, 9999];
+
+    for (const person of outsiders()) {
+      expect(permissions.visibleLessonIds(person, listed)).toEqual(
+        new Set([publishedLessonId])
+      );
+    }
+    for (const person of editors()) {
+      expect(permissions.visibleLessonIds(person, listed)).toEqual(
+        new Set([lessonId, publishedLessonId])
+      );
     }
   });
 
@@ -98,7 +135,9 @@ describe("Draft courses", () => {
     ]) {
       setStatus(status);
 
-      expect(permissions.decide(student(), { lessonId })).toMatchObject({
+      expect(
+        permissions.decide(fixtures.student(), { lessonId })
+      ).toMatchObject({
         found: true,
         view: { allowed: true },
         take: { allowed: true },
@@ -109,11 +148,11 @@ describe("Draft courses", () => {
     }
   });
 
-  it("leaves a reference that names no lesson alone", () => {
+  it("leaves a reference that names no lesson or module alone", () => {
     setStatus(schema.CourseStatus.Draft);
 
     expect(
-      permissions.decide(student(), { slug: "test-course" })
+      permissions.decide(fixtures.student(), { slug: "test-course" })
     ).toMatchObject({ found: true, take: { allowed: true } });
   });
 

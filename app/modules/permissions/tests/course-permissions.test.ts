@@ -2,59 +2,46 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import { eq } from "drizzle-orm";
 import * as schema from "~/db/schema";
-import { setCurrentUserId } from "~/lib/session";
 import { createCoursePermissions } from "../course-permissions.server";
 import type { Person } from "../person.server";
+import {
+  asPerson,
+  createFixtures,
+  makeRequest,
+  signedInRequest,
+  type Fixtures,
+} from "./fixtures";
 
 let db: TestDb;
 let permissions: ReturnType<typeof createCoursePermissions>;
 let base: ReturnType<typeof seedBaseData>;
+let addUser: Fixtures["addUser"];
+let addPerson: Fixtures["addPerson"];
+let student: Fixtures["student"];
+let owningInstructor: Fixtures["owningInstructor"];
+let enroll: Fixtures["enroll"];
+let addModule: Fixtures["addModule"];
+let addLesson: Fixtures["addLesson"];
 
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
   permissions = createCoursePermissions(db);
+  ({
+    addUser,
+    addPerson,
+    student,
+    owningInstructor,
+    enroll,
+    addModule,
+    addLesson,
+  } = createFixtures(db, base));
 });
 
 // ─── Fixtures ───
 
-function owningInstructor(country: string | null = null): Person {
-  return { id: base.instructor.id, role: "instructor", country };
-}
-
-function addUser(
-  name: string,
-  role: schema.UserRole = schema.UserRole.Student
-) {
-  return db
-    .insert(schema.users)
-    .values({ name, email: `${name.replace(/ /g, ".")}@example.com`, role })
-    .returning()
-    .get();
-}
-
-function asPerson(
-  user: { id: number },
-  role: Person["role"],
-  country: string | null = null
-): Person {
-  return { id: user.id, role, country };
-}
-
 function platformAdmin(country: string | null = null): Person {
-  return asPerson(
-    addUser("Pat Admin", schema.UserRole.Admin),
-    "platform-admin",
-    country
-  );
-}
-
-function student(country: string | null = null): Person {
-  return asPerson(base.user, "student", country);
-}
-
-function enroll(userId: number, courseId = base.course.id) {
-  db.insert(schema.enrollments).values({ userId, courseId }).run();
+  return addPerson("platform-admin", country);
 }
 
 let slugCounter = 0;
@@ -71,22 +58,6 @@ function addCourse(instructorId = base.instructor.id) {
       categoryId: base.category.id,
       status: schema.CourseStatus.Published,
     })
-    .returning()
-    .get();
-}
-
-function addModule(courseId = base.course.id) {
-  return db
-    .insert(schema.modules)
-    .values({ courseId, title: "A module", position: 1 })
-    .returning()
-    .get();
-}
-
-function addLesson(moduleId: number) {
-  return db
-    .insert(schema.lessons)
-    .values({ moduleId, title: "A lesson", position: 1 })
     .returning()
     .get();
 }
@@ -133,18 +104,6 @@ function buySeats(
 
 function decideOnCourse(person: Person | null) {
   return permissions.decide(person, { courseId: base.course.id });
-}
-
-function makeRequest(headers: Record<string, string> = {}) {
-  return new Request("http://localhost:3000/", { headers });
-}
-
-/** Signs in through the real session cookie, as the DevUI panel does. */
-async function signedInRequest(userId: number, headerCountry?: string) {
-  const setCookie = await setCurrentUserId(makeRequest(), userId);
-  const headers: Record<string, string> = { Cookie: setCookie.split(";")[0] };
-  if (headerCountry) headers["CF-IPCountry"] = headerCountry;
-  return makeRequest(headers);
 }
 
 const NOT_OWNER = {
@@ -201,6 +160,7 @@ describe("decide", () => {
       found: true,
       course: expect.objectContaining({ id: base.course.id }),
       person: null,
+      lessonsVisible: true,
       enrolled: false,
       view: signedOut,
       take: signedOut,
@@ -209,10 +169,7 @@ describe("decide", () => {
   });
 
   it("refuses another Instructor the right to manage a course they don't own", () => {
-    const other = asPerson(
-      addUser("Other Instructor", schema.UserRole.Instructor),
-      "instructor"
-    );
+    const other = addPerson("instructor");
 
     expect(decideOnCourse(other)).toMatchObject({ manage: NOT_OWNER });
   });

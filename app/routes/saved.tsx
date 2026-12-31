@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { Route } from "./+types/saved";
 import { db } from "~/db";
 import { people } from "~/modules/permissions/person.server";
+import { coursePermissions } from "~/modules/permissions/course-permissions.server";
 import { listBookmarks } from "~/lib/bookmarks.server";
 import { listNotes } from "~/lib/notes.server";
 import { Card, CardContent } from "~/components/ui/card";
@@ -16,11 +17,17 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { id: userId } = await people.requirePerson(request);
+  const person = await people.requirePerson(request);
+  const bookmarks = listBookmarks(db, person.id);
+  const notes = listNotes(db, person.id);
+  const visible = coursePermissions.visibleLessonIds(
+    person,
+    [...bookmarks, ...notes].map((saved) => saved.lesson.id)
+  );
 
   return {
-    savedBookmarks: listBookmarks(db, userId),
-    savedNotes: listNotes(db, userId),
+    savedBookmarks: bookmarks.filter((saved) => visible.has(saved.lesson.id)),
+    savedNotes: notes.filter((saved) => visible.has(saved.lesson.id)),
   };
 }
 

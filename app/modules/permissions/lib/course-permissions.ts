@@ -1,5 +1,5 @@
 import { data } from "react-router";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   courses,
   CourseStatus,
@@ -49,6 +49,11 @@ export type CourseDecisions =
       found: true;
       course: Course;
       person: Person | null;
+      /**
+       * May this Person be shown anything about the course's lessons: titles,
+       * content, video or links to them?
+       */
+      lessonsVisible: boolean;
       /** Has an Enrollment, even one under Country Lock. */
       enrolled: boolean;
       view: Decision;
@@ -69,7 +74,9 @@ export function decide(
 ): CourseDecisions {
   const course = findCourse(db, ref);
   if (!course) return { found: false };
-  if (isHiddenDraftLesson(ref, course, person)) return { found: false };
+  const lessonsVisible = canSeeLessons(person, course);
+  const namesContent = ref.lessonId !== undefined || ref.moduleId !== undefined;
+  if (namesContent && !lessonsVisible) return { found: false };
 
   if (!person) {
     const signedOut = deny({ kind: "signed-out" });
@@ -77,6 +84,7 @@ export function decide(
       found: true,
       course,
       person,
+      lessonsVisible,
       enrolled: false,
       view: signedOut,
       take: signedOut,
@@ -85,16 +93,7 @@ export function decide(
   }
 
   const canManage = isOwnerOrPlatformAdmin(person, course);
-  const enrolled = !!db
-    .select({ id: enrollments.id })
-    .from(enrollments)
-    .where(
-      and(
-        eq(enrollments.userId, person.id),
-        eq(enrollments.courseId, course.id)
-      )
-    )
-    .get();
+  const enrolled = hasEnrollment(db, person, course);
 
   // The owning Instructor and Platform Admins are exempt from Country Lock.
   const countryLock =
@@ -110,6 +109,7 @@ export function decide(
     found: true,
     course,
     person,
+    lessonsVisible,
     enrolled,
     view: canManage ? ALLOWED : take,
     take,
@@ -119,21 +119,51 @@ export function decide(
   };
 }
 
+function hasEnrollment(db: Db, person: Person, course: Course): boolean {
+  return !!db
+    .select({ id: enrollments.id })
+    .from(enrollments)
+    .where(
+      and(
+        eq(enrollments.userId, person.id),
+        eq(enrollments.courseId, course.id)
+      )
+    )
+    .get();
+}
+
 // Owning the course is what counts, whatever the role column says.
 function isOwnerOrPlatformAdmin(person: Person, course: Course): boolean {
   return course.instructorId === person.id || person.role === "platform-admin";
 }
 
 /** A Draft course's lessons don't exist yet for anyone who can't edit them. */
-function isHiddenDraftLesson(
-  ref: CourseRef,
-  course: Course,
-  person: Person | null
-): boolean {
-  if (ref.lessonId === undefined || course.status !== CourseStatus.Draft) {
-    return false;
-  }
-  return !person || !isOwnerOrPlatformAdmin(person, course);
+function canSeeLessons(person: Person | null, course: Course): boolean {
+  if (course.status !== CourseStatus.Draft) return true;
+  return person !== null && isOwnerOrPlatformAdmin(person, course);
+}
+
+/**
+ * Which of these lessons the Person may be shown, for lists that span courses.
+ * Lessons that don't exist are left out.
+ */
+export function visibleLessonIds(
+  db: Db,
+  person: Person | null,
+  lessonIds: number[]
+): Set<number> {
+  const rows = db
+    .select({ lessonId: lessons.id, course: courses })
+    .from(lessons)
+    .innerJoin(modules, eq(modules.id, lessons.moduleId))
+    .innerJoin(courses, eq(courses.id, modules.courseId))
+    .where(inArray(lessons.id, lessonIds))
+    .all();
+  return new Set(
+    rows
+      .filter((row) => canSeeLessons(person, row.course))
+      .map((row) => row.lessonId)
+  );
 }
 
 /** Every decision for the request's Person (or nobody). Never throws. */

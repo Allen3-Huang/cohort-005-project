@@ -11,6 +11,7 @@ import {
 } from "~/db/schema";
 import { eq, and, or, sql } from "drizzle-orm";
 import { people } from "~/modules/permissions/person.server";
+import { coursePermissions } from "~/modules/permissions/course-permissions.server";
 import {
   Card,
   CardContent,
@@ -200,7 +201,8 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { id: currentUserId } = await people.requirePerson(request);
+  const person = await people.requirePerson(request);
+  const currentUserId = person.id;
 
   const enrolledCourses = getUserEnrolledCourses(currentUserId);
 
@@ -231,8 +233,18 @@ export async function loader({ request }: Route.LoaderArgs) {
     };
   });
 
-  const completedCourses = coursesWithProgress.filter((c) => c.isCompleted);
-  const inProgressCourses = coursesWithProgress.filter((c) => !c.isCompleted);
+  // No "Continue Learning" link into a lesson that would be a 404.
+  const visible = coursePermissions.visibleLessonIds(
+    person,
+    coursesWithProgress.flatMap((c) => c.nextLessonId ?? [])
+  );
+  const linkable = coursesWithProgress.map((c) => ({
+    ...c,
+    nextLessonId: visible.has(c.nextLessonId ?? 0) ? c.nextLessonId : null,
+  }));
+
+  const completedCourses = linkable.filter((c) => c.isCompleted);
+  const inProgressCourses = linkable.filter((c) => !c.isCompleted);
 
   return { inProgressCourses, completedCourses };
 }
