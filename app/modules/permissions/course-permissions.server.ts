@@ -28,14 +28,19 @@ export type {
  * - take: an Enrollment not under Country Lock. No exemption for the owning
  *   Instructor or Platform Admins.
  * - manage: the owning Instructor (whatever their role) or a Platform Admin.
+ *
+ * A lesson in a Draft course is not found for anyone but the owning
+ * Instructor and Platform Admins, an enrolled Student included. References
+ * that name no lesson, and Archived courses, are unaffected by status.
  */
 export function createCoursePermissions(database: Db) {
   return {
     /**
      * May this Person (or nobody) view, take or manage the course? Synchronous
      * and never throws. Gives `{ found: false }` when the course doesn't
-     * exist, an id is malformed, or a lesson or module named alongside it
-     * isn't in that course.
+     * exist, an id is malformed, a lesson or module named alongside it
+     * isn't in that course, or the lesson is in a Draft course hidden from
+     * this Person.
      */
     decide(person: Person | null, courseRef: CourseRef) {
       return decide(database, person, courseRef);

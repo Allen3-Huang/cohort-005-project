@@ -1,6 +1,12 @@
 import { data } from "react-router";
 import { and, eq } from "drizzle-orm";
-import { courses, enrollments, lessons, modules } from "~/db/schema";
+import {
+  courses,
+  CourseStatus,
+  enrollments,
+  lessons,
+  modules,
+} from "~/db/schema";
 import { checkCountryLock, countryName } from "~/lib/ppp";
 import { getNewestIndividualPurchase } from "~/lib/refunds.server";
 import { getPerson, SIGNED_OUT_MESSAGE, type Db, type Person } from "./person";
@@ -63,6 +69,7 @@ export function decide(
 ): CourseDecisions {
   const course = findCourse(db, ref);
   if (!course) return { found: false };
+  if (isHiddenDraftLesson(ref, course, person)) return { found: false };
 
   if (!person) {
     const signedOut = deny({ kind: "signed-out" });
@@ -77,9 +84,7 @@ export function decide(
     };
   }
 
-  // Owning the course is what counts, whatever the role column says.
-  const canManage =
-    course.instructorId === person.id || person.role === "platform-admin";
+  const canManage = isOwnerOrPlatformAdmin(person, course);
   const enrolled = !!db
     .select({ id: enrollments.id })
     .from(enrollments)
@@ -112,6 +117,23 @@ export function decide(
       ? ALLOWED
       : deny({ kind: "not-owning-instructor-or-platform-admin" }),
   };
+}
+
+// Owning the course is what counts, whatever the role column says.
+function isOwnerOrPlatformAdmin(person: Person, course: Course): boolean {
+  return course.instructorId === person.id || person.role === "platform-admin";
+}
+
+/** A Draft course's lessons don't exist yet for anyone who can't edit them. */
+function isHiddenDraftLesson(
+  ref: CourseRef,
+  course: Course,
+  person: Person | null
+): boolean {
+  if (ref.lessonId === undefined || course.status !== CourseStatus.Draft) {
+    return false;
+  }
+  return !person || !isOwnerOrPlatformAdmin(person, course);
 }
 
 /** Every decision for the request's Person (or nobody). Never throws. */
