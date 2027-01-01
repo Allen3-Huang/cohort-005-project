@@ -7,13 +7,11 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn, formatRelativeTime } from "~/lib/utils";
 import { noteDraftStatus } from "~/modules/lesson-notes";
 
+type SavedNote = { body: string; updatedAt: string };
+
 // Laid out like the Questions & Discussion card further down the page, so the
 // two writing areas on a Lesson read as one family.
-export function LessonNote({
-  note,
-}: {
-  note: { body: string; updatedAt: string } | null;
-}) {
+export function LessonNote({ note }: { note: SavedNote | null }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const [draft, setDraft] = useState(note?.body ?? "");
   const isSaving = fetcher.state !== "idle";
@@ -80,7 +78,7 @@ function NoteSaveState({
   note,
 }: {
   error: string | undefined;
-  note: { updatedAt: string } | null;
+  note: SavedNote | null;
 }) {
   if (error) return <span className="text-sm text-destructive">{error}</span>;
   if (!note) return null;
