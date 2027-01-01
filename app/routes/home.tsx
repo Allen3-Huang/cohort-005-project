@@ -17,6 +17,7 @@ import {
   User,
   Moon,
   Sun,
+  type LucideIcon,
 } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
 import { DevUI } from "~/components/dev-ui";
@@ -272,7 +273,7 @@ function Stat({
   value,
   label,
 }: {
-  icon: typeof BookOpen;
+  icon: LucideIcon;
   value: number;
   label: string;
 }) {
