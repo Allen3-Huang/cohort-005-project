@@ -12,11 +12,13 @@ export function noteDraftStatus(
   draft: string,
   savedBody: string | null
 ): NoteDraftStatus {
-  const tooLong = draft.length > MAX_NOTE_LENGTH;
-  const empty = draft.trim().length === 0;
-  const unchanged = draft === savedBody;
+  // The server saves the trimmed body, so judge the draft the way it will.
+  const body = draft.trim();
+  const tooLong = body.length > MAX_NOTE_LENGTH;
+  const empty = body.length === 0;
+  const unchanged = body === savedBody;
   return {
-    counter: `${draft.length} / ${MAX_NOTE_LENGTH}`,
+    counter: `${body.length} / ${MAX_NOTE_LENGTH}`,
     tooLong,
     canSave: !tooLong && !empty && !unchanged,
   };

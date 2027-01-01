@@ -35,4 +35,14 @@ describe("noteDraftStatus", () => {
     const status = noteDraftStatus("a".repeat(MAX_NOTE_LENGTH + 1), null);
     expect(status).toMatchObject({ tooLong: true, canSave: false });
   });
+
+  it("treats surrounding whitespace as unchanged, since the server trims it", () => {
+    expect(noteDraftStatus("idea\n", "idea").canSave).toBe(false);
+    expect(noteDraftStatus("  idea  ", "idea").canSave).toBe(false);
+  });
+
+  it("measures the trimmed draft against the limit, as the server does", () => {
+    const status = noteDraftStatus(`${"a".repeat(MAX_NOTE_LENGTH)}\n\n`, null);
+    expect(status).toMatchObject({ tooLong: false, canSave: true });
+  });
 });
