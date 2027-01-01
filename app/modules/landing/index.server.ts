@@ -6,7 +6,6 @@ export type {
   LandingPage,
   LandingStats,
 } from "./lib/landing";
-export { FEATURED_COURSE_LIMIT } from "./lib/landing";
 
 /**
  * The landing page's data bound to a database. The app uses `landing`, which

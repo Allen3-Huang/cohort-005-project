@@ -3,7 +3,7 @@ import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { CourseStatus, UserRole } from "~/db/schema";
 import { markdown } from "~/lib/text";
-import { createLanding, FEATURED_COURSE_LIMIT } from "../index.server";
+import { createLanding } from "../index.server";
 
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
@@ -145,7 +145,6 @@ describe("featured courses", () => {
 
     const titles = landingPage().featuredCourses.map((c) => c.title);
 
-    expect(FEATURED_COURSE_LIMIT).toBe(3);
     expect(titles).toEqual(["Newest", "Middle", "Oldest"]);
   });
 
